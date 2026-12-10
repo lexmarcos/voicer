@@ -1,5 +1,7 @@
 # Voicer
 
+**English** · [Português](README.pt-BR.md)
+
 A simple, good-looking voice recorder for Linux that uses AI to clean the background noise out of your recordings.
 
 ![Voicer](docs/screenshot.png)
