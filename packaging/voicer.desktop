@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Voicer
+GenericName=Audio Recorder
+GenericName[pt_BR]=Gravador de áudio
+Comment=Record, edit and isolate voices with AI
+Comment[pt_BR]=Grave, edite e isole a voz com IA
+Exec=@BIN@ %F
+Icon=voicer
+Terminal=false
+Categories=AudioVideo;Audio;Recorder;
+Keywords=record;audio;voice;microphone;editor;podcast;
+Keywords[pt_BR]=gravar;áudio;voz;microfone;editor;podcast;
+MimeType=audio/wav;audio/x-wav;audio/mpeg;audio/flac;audio/x-flac;audio/ogg;audio/mp4;audio/x-m4a;
+StartupWMClass=voicer
+StartupNotify=true
