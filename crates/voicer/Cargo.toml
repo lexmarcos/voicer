@@ -1,0 +1,24 @@
+[package]
+name = "voicer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Gravador e editor de áudio com isolamento de voz"
+
+[[bin]]
+name = "voicer"
+path = "src/main.rs"
+
+[dependencies]
+voicer-core = { path = "../voicer-core" }
+gpui = "0.3"
+gpui_platform = { version = "0.3", features = ["x11", "wayland"] }
+cpal = "0.18"
+rtrb = "0.4"
+anyhow = "1"
+log = "0.4"
+env_logger = "0.11"
+parking_lot = "0.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+hound = "3.5"
