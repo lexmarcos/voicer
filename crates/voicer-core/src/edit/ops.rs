@@ -89,6 +89,21 @@ pub fn normalize(buf: &AudioBuffer, r: Range<usize>, target_db: f32) -> Result<S
     Ok(transform(buf, r, "Normalizar", |_, x| x * g))
 }
 
+/// Replace `r` with `new`, which may be shorter or longer (voice tools: pauses shortened, speed
+/// changed) or the same length (pitch, mouth-noise repair).
+pub fn replace_region(
+    buf: &AudioBuffer,
+    r: Range<usize>,
+    new: AudioBuffer,
+    label: &'static str,
+) -> Result<Splice, EditError> {
+    need(&r)?;
+    if buf.len() - r.len() + new.len() > MAX_TAKE_SAMPLES {
+        return Err(EditError::TooLong);
+    }
+    Ok(Splice::replace(buf, r, new, label))
+}
+
 /// Replace `r` with `v + keep · (x − v)` where `voice` is the isolated voice of `r`.
 pub fn apply_isolation(buf: &AudioBuffer, r: Range<usize>, voice: &[f32], keep_background: f32) -> Splice {
     assert_eq!(voice.len(), r.len());
@@ -171,6 +186,21 @@ mod tests {
             let y = s.apply(&x);
             assert_eq!(s.inverse().apply(&y).to_vec(), x.to_vec());
         }
+    }
+
+    #[test]
+    fn replace_region_any_length() {
+        let x = b(&[1., 2., 3., 4.]);
+        assert_eq!(after(&x, &replace_region(&x, 1..3, b(&[9.]), "t").unwrap()), vec![1., 9., 4.]);
+        assert_eq!(after(&x, &replace_region(&x, 1..3, b(&[7., 8., 9.]), "t").unwrap()), vec![1., 7., 8., 9., 4.]);
+        assert_eq!(replace_region(&x, 2..2, b(&[1.]), "t").unwrap_err(), EditError::NoSelection);
+    }
+
+    #[test]
+    fn replace_region_respects_the_take_limit() {
+        let x = b(&[0.0; 4]);
+        let huge = AudioBuffer::new(vec![0.0; MAX_TAKE_SAMPLES]);
+        assert_eq!(replace_region(&x, 0..1, huge, "t").unwrap_err(), EditError::TooLong);
     }
 
     #[test]

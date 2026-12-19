@@ -264,6 +264,20 @@ pub fn meter(rms_unit: f32, peak_unit: f32, hold_unit: f32, height: f32) -> Div 
         })
 }
 
+/// On/off switch (draw only; the row it sits in handles the click).
+pub fn toggle(on: bool) -> Div {
+    div()
+        .w(px(36.0))
+        .h(px(20.0))
+        .flex_none()
+        .rounded_full()
+        .p(px(2.0))
+        .flex()
+        .when(on, |d| d.bg(t::accent()).justify_end())
+        .when(!on, |d| d.bg(t::bg3()).justify_start())
+        .child(div().size(px(16.0)).rounded_full().bg(if on { t::on_accent() } else { t::text2() }))
+}
+
 pub fn progress_bar(frac: f32) -> Div {
     div()
         .w_full()

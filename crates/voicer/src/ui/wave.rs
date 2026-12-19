@@ -30,6 +30,17 @@ struct View {
     playhead: f64,
     hover_x: Option<f32>,
     preview: Option<(Range<usize>, AudioBuffer, Option<Arc<PeakPyramid>>)>,
+    /// Voice tools: stretches that will be cut (pauses), and repaired spots (mouth noises).
+    cuts: Marks,
+    repairs: Marks,
+}
+
+type Marks = Arc<[Range<usize>]>;
+
+/// Whether sample `s` lies in one of the sorted, disjoint `ranges`.
+fn in_ranges(ranges: &[Range<usize>], s: f64) -> bool {
+    let i = ranges.partition_point(|r| (r.end as f64) <= s);
+    ranges.get(i).is_some_and(|r| s >= r.start as f64)
 }
 
 fn column(audio: &[f32], peaks: Option<&PeakPyramid>, s: usize, e: usize) -> Column {
@@ -100,10 +111,21 @@ fn paint_waveform(bounds: Bounds<Pixels>, v: &View, cols: &[(f32, Column)], wind
             s >= r.start as f64 && s < r.end as f64
         }) == Some(true)
     };
+    let in_cut = |x: f32| -> bool { !v.cuts.is_empty() && in_ranges(&v.cuts, v.scroll + (x as f64 + 0.5) * v.spp) };
+
+    // Pauses that will be cut: a red wash behind the waveform, edges marked.
+    for r in v.cuts.iter() {
+        let (a, b) = (sx(r.start as f64).max(x0), sx(r.end as f64).min(x0 + w));
+        if b > a {
+            window.paint_quad(fill(Bounds::new(point(px(a), px(y0)), size(px(b - a), px(h))), t::record_muted()));
+            window.paint_quad(fill(Bounds::new(point(px(a), px(y0)), size(px(b - a), px(2.0))), t::record()));
+            window.paint_quad(fill(Bounds::new(point(px(a), px(y0 + h - 2.0)), size(px(b - a), px(2.0))), t::record()));
+        }
+    }
 
     if v.spp >= 1.0 {
         for (x, c) in cols {
-            let dim = in_preview(*x);
+            let dim = in_preview(*x) || in_cut(*x);
             let (outer, inner) =
                 if in_sel(*x) { (t::wave_sel(), t::wave_sel_rms()) } else { (t::wave(), t::wave_rms()) };
             let (outer, inner): (Hsla, Hsla) =
@@ -181,6 +203,19 @@ fn paint_waveform(bounds: Bounds<Pixels>, v: &View, cols: &[(f32, Column)], wind
                 }
             }
         }
+    }
+
+    // Repaired mouth noises: a short amber tick above and below, and a faint line through.
+    let mut last_x = f32::MIN;
+    for r in v.repairs.iter() {
+        let c = sx((r.start + r.end) as f64 / 2.0);
+        if c < x0 - 2.0 || c > x0 + w + 2.0 || c - last_x < 3.0 {
+            continue;
+        }
+        last_x = c;
+        window.paint_quad(fill(Bounds::new(point(px(c - 0.5), px(y0)), size(px(1.0), px(h))), t::warn().opacity(0.18)));
+        window.paint_quad(fill(Bounds::new(point(px(c - 1.5), px(y0 + 2.0)), size(px(3.0), px(9.0))), t::warn()));
+        window.paint_quad(fill(Bounds::new(point(px(c - 1.5), px(y0 + h - 11.0)), size(px(3.0), px(9.0))), t::warn()));
     }
 
     if let Some(hx) = v.hover_x {
@@ -279,6 +314,7 @@ fn paint_ruler(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn paint_overview(
     bounds: Bounds<Pixels>,
     audio: &AudioBuffer,
@@ -287,6 +323,7 @@ fn paint_overview(
     scroll: f64,
     wave_w: f32,
     playhead: f64,
+    cuts: &[Range<usize>],
     window: &mut Window,
 ) {
     let (x0, y0): (f32, f32) = (bounds.origin.x.into(), bounds.origin.y.into());
@@ -311,6 +348,13 @@ fn paint_overview(
                 t::wave().opacity(0.7),
             ));
         }
+    }
+    for r in cuts {
+        let (a, b) = (x0 + (r.start as f64 / per) as f32, x0 + (r.end as f64 / per) as f32);
+        window.paint_quad(fill(
+            Bounds::new(point(px(a), px(y0 + h - 3.0)), size(px((b - a).max(1.0)), px(3.0))),
+            t::record(),
+        ));
     }
     // Viewport.
     let a = x0 + (scroll / per) as f32;
@@ -358,6 +402,8 @@ impl VoicerApp {
             let p = self.preview_peaks(&v);
             (r, v, p)
         });
+        let (cuts, repairs) = self.tool.as_ref().map(|t| t.marks()).unwrap_or_default();
+        let (cuts, repairs): (Marks, Marks) = (cuts.into(), repairs.into());
         let view = View {
             audio: doc_audio.clone(),
             peaks: doc_peaks.clone(),
@@ -367,6 +413,8 @@ impl VoicerApp {
             playhead,
             hover_x: self.hover_x,
             preview,
+            cuts: cuts.clone(),
+            repairs,
         };
         let (spp, scroll, len) = (self.spp, self.scroll, doc_audio.len());
         let hit = self.hit.clone();
@@ -452,7 +500,7 @@ impl VoicerApp {
                 canvas(
                     move |b, _, _| hit2.overview.set(b),
                     move |b, _, window, _| {
-                        paint_overview(b, &audio, peaks.as_deref(), spp, scroll, wave_w, playhead, window)
+                        paint_overview(b, &audio, peaks.as_deref(), spp, scroll, wave_w, playhead, &cuts, window)
                     },
                 )
                 .size_full(),
@@ -504,6 +552,7 @@ impl VoicerApp {
             self.drag = Some(Drag::Select { anchor, moved: true, start_x: x });
         } else if e.click_count >= 2 {
             self.set_selection(0, self.len());
+            self.tool_follow_selection(cx);
         } else {
             self.drag = Some(Drag::Select { anchor: s, moved: false, start_x: x });
             if !self.player.is_playing() {
@@ -582,9 +631,15 @@ impl VoicerApp {
     }
 
     pub fn drag_end(&mut self, cx: &mut Context<Self>) {
-        if let Some(Drag::Select { moved: false, .. }) = self.drag {
-            self.selection = None;
-            self.sync_loop();
+        match self.drag {
+            // A plain click seeks. It clears the selection, except under an open voice tool,
+            // where it is how you jump around the preview.
+            Some(Drag::Select { moved: false, .. }) if self.tool.is_none() => {
+                self.selection = None;
+                self.sync_loop();
+            }
+            Some(Drag::Select { moved: true, .. }) => self.tool_follow_selection(cx),
+            _ => {}
         }
         if self.drag.is_some() {
             self.drag = None;
@@ -607,6 +662,18 @@ mod tests {
     }
 
     #[test]
+    fn range_lookup() {
+        let r = [2..4, 10..12];
+        assert!(!in_ranges(&r, 1.0));
+        assert!(in_ranges(&r, 2.0));
+        assert!(in_ranges(&r, 3.9));
+        assert!(!in_ranges(&r, 4.0));
+        assert!(in_ranges(&r, 11.0));
+        assert!(!in_ranges(&r, 12.0));
+        assert!(!in_ranges(&[], 0.0));
+    }
+
+    #[test]
     fn columns_are_anchored_to_absolute_bins() {
         let audio = AudioBuffer::new((0..10_000).map(|i| (i as f32 * 0.01).sin()).collect());
         let mk = |scroll: f64| View {
@@ -618,6 +685,8 @@ mod tests {
             playhead: 0.0,
             hover_x: None,
             preview: None,
+            cuts: Arc::from([]),
+            repairs: Arc::from([]),
         };
         let a = columns(&mk(1000.0), 50.0);
         let b = columns(&mk(1004.0), 50.0);

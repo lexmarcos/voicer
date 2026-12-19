@@ -3,6 +3,7 @@
 
 pub mod audio;
 pub mod download;
+pub mod dsp;
 pub mod edit;
 pub mod isolation;
 pub mod library;
