@@ -11,6 +11,11 @@ Um gravador de voz simples e bonito para Linux, que limpa o barulho de fundo das
 - **Gravar** com um clique (ou a tecla `R`). Se o computador travar, a gravação não se perde.
 - **Editar** do jeito mais simples: selecione um trecho com o mouse e corte, copie, cole ou apague. Também dá para aumentar o volume, suavizar o começo e o fim e desfazer qualquer coisa.
 - **Isolar a voz:** remove ruído, música e barulho de fundo, deixando só a fala. Você ouve o antes e o depois e decide se aplica.
+- **Deixar uma narração redonda** com quatro ferramentas de voz. Cada uma mostra o que vai mudar e deixa você comparar o antes e o depois antes de aplicar:
+  - **Silêncios:** encurta as pausas longas sem cortar palavras. Ótimo para vídeos de YouTube e Instagram.
+  - **Estalos:** remove os estalinhos de boca seca e suaviza os ruídos de lábio nas pausas.
+  - **Tom:** deixa a voz mais grossa ou mais fina, mantendo o timbre natural se você quiser.
+  - **Velocidade:** acelera ou desacelera a fala sem mudar o tom da voz.
 - **Abrir e salvar** arquivos de áudio comuns (MP3, WAV, FLAC, OGG, M4A). Também dá para arrastar um arquivo para a janela.
 
 Tudo roda no seu computador. Nenhum áudio é enviado para a internet.

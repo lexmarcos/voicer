@@ -11,6 +11,11 @@ A simple, good-looking voice recorder for Linux that uses AI to clean the backgr
 - **Record** with one click (or the `R` key). If your computer crashes, the recording is not lost.
 - **Edit** the simple way: select a part with the mouse and cut, copy, paste or delete it. You can also raise the volume, fade the start and end, and undo anything.
 - **Isolate the voice:** removes noise, music and background sounds, leaving only the speech. You hear the before and after, then decide whether to apply it.
+- **Tidy up a narration** with four voice tools. Each one shows what it will change and lets you compare before and after before you apply it:
+  - **Silences:** shortens long pauses without cutting into words. Good for YouTube and Instagram videos.
+  - **Mouth clicks:** removes the small clicks of a dry mouth and softens lip smacks in the pauses.
+  - **Pitch:** makes the voice deeper or higher, optionally keeping its natural timbre.
+  - **Speed:** speeds speech up or slows it down without changing the voice's pitch.
 - **Open and save** common audio files (MP3, WAV, FLAC, OGG, M4A). You can also drag a file into the window.
 
 Everything runs on your computer. No audio is ever sent to the internet.
