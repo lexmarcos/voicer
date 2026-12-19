@@ -6225,6 +6225,7 @@ dependencies = [
  "libloading 0.9.1",
  "log",
  "proptest",
+ "realfft",
  "rubato",
  "serde",
  "serde_json",
