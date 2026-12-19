@@ -90,7 +90,7 @@ impl VoicerApp {
                             .child(div().flex().justify_between().text_size(px(t::T_BODY))
                                 .child("Ganho")
                                 .child(div().font_family(t::FONT_MONO).child(format!("{}{} dB", if *db > 0.0 { "+" } else { "" }, kit::num(*db as f64, 1)))))
-                            .child(div().id("gain-slider").child(kit::slider_track(v, move |b| hit.slider.set(b)))
+                            .child(div().id("gain-slider").child(kit::slider_track(v, move |b| hit.slider(SliderKind::Gain).set(b)))
                                 .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| {
                                     this.drag = Some(Drag::Slider(SliderKind::Gain));
                                     this.slider_to(SliderKind::Gain, e.position.x, cx);
@@ -115,7 +115,7 @@ impl VoicerApp {
                             .child(div().flex().justify_between().text_size(px(t::T_BODY))
                                 .child("Duração")
                                 .child(div().font_family(t::FONT_MONO).child(format!("{} s", kit::num(*seconds as f64, 1)))))
-                            .child(div().id("sil-slider").child(kit::slider_track(v, move |b| hit.slider.set(b)))
+                            .child(div().id("sil-slider").child(kit::slider_track(v, move |b| hit.slider(SliderKind::Silence).set(b)))
                                 .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| {
                                     this.drag = Some(Drag::Slider(SliderKind::Silence));
                                     this.slider_to(SliderKind::Silence, e.position.x, cx);
@@ -333,7 +333,7 @@ impl VoicerApp {
                                             .child("Desliga animações decorativas."),
                                     ),
                             )
-                            .child(div().flex_none().child(toggle(reduce)))
+                            .child(div().flex_none().child(kit::toggle(reduce)))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.settings.reduce_motion = !this.settings.reduce_motion;
                                 this.save_settings();
@@ -358,17 +358,4 @@ impl VoicerApp {
             )
             .into_any_element()
     }
-}
-
-fn toggle(on: bool) -> gpui::Div {
-    div()
-        .w(px(36.0))
-        .h(px(20.0))
-        .flex_none()
-        .rounded_full()
-        .p(px(2.0))
-        .flex()
-        .when(on, |d| d.bg(t::accent()).justify_end())
-        .when(!on, |d| d.bg(t::bg3()).justify_start())
-        .child(div().size(px(16.0)).rounded_full().bg(if on { t::on_accent() } else { t::text2() }))
 }

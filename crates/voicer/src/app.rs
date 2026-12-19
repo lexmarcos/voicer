@@ -23,6 +23,7 @@ use voicer_core::peaks::PeakPyramid;
 
 use crate::engine::{self, DeviceInfo, PlaybackSource, Player, PreviewMode, Recorder};
 use crate::settings::Settings;
+use crate::tools::{ToolKind, ToolParams, ToolSession};
 use crate::*;
 
 const SR: f64 = SAMPLE_RATE as f64;
@@ -76,9 +77,18 @@ pub struct Toast {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum SliderKind {
-    Keep,
+    Keep = 0,
     Gain,
     Silence,
+    /// Voice tools.
+    MinPause,
+    KeepPause,
+    Pitch,
+    Speed,
+}
+
+impl SliderKind {
+    pub const COUNT: usize = 7;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -98,7 +108,14 @@ pub enum Drag {
 pub struct Hit {
     pub wave: Cell<Bounds<Pixels>>,
     pub overview: Cell<Bounds<Pixels>>,
-    pub slider: Cell<Bounds<Pixels>>,
+    /// One per slider: several can be on screen at once (voice tool panels).
+    sliders: [Cell<Bounds<Pixels>>; SliderKind::COUNT],
+}
+
+impl Hit {
+    pub fn slider(&self, kind: SliderKind) -> &Cell<Bounds<Pixels>> {
+        &self.sliders[kind as usize]
+    }
 }
 
 pub struct VoicerApp {
@@ -125,6 +142,9 @@ pub struct VoicerApp {
     pub recorder: Option<Recorder>,
     pub record_error: Option<String>,
     pub iso: Iso,
+    /// The open voice tool, if any. Exclusive with an isolation preview.
+    pub tool: Option<ToolSession>,
+    pub tool_params: ToolParams,
     pub worker: Worker,
     next_job: u64,
     pub modal: Option<Modal>,
@@ -187,6 +207,8 @@ impl VoicerApp {
             recorder: None,
             record_error: None,
             iso: Iso::Idle,
+            tool: None,
+            tool_params: ToolParams::default(),
             worker: Worker::spawn_audiocpp(),
             next_job: 1,
             modal: None,
@@ -317,8 +339,10 @@ impl VoicerApp {
     }
 
     fn set_doc(&mut self, take: Take, audio: AudioBuffer, cx: &mut Context<Self>) {
+        // A preview or an open voice tool belongs to the take being replaced.
+        self.discard_preview();
         self.player.pause();
-        self.player.set_source(PlaybackSource { main: audio.clone(), preview: None });
+        self.player.set_source(PlaybackSource::plain(audio.clone()));
         self.player.seek(0);
         self.selection = None;
         self.renaming = None;
@@ -424,7 +448,7 @@ impl VoicerApp {
         if self.doc.as_ref().map(|d| d.take.id) == Some(id) {
             self.discard_preview();
             self.player.pause();
-            self.player.set_source(PlaybackSource { main: AudioBuffer::empty(), preview: None });
+            self.player.set_source(PlaybackSource::plain(AudioBuffer::empty()));
             self.doc = None;
             self.selection = None;
         }
@@ -686,7 +710,7 @@ impl VoicerApp {
         d.dirty_since = Some(Instant::now());
         d.take.len_samples = d.audio.len() as u64;
         let len = d.audio.len();
-        self.player.set_source(PlaybackSource { main: d.audio.clone(), preview: None });
+        self.player.set_source(PlaybackSource::plain(d.audio.clone()));
         self.selection = select.clone().filter(|r| !r.is_empty() && r.end <= len);
         if self.player.position() as usize > len {
             self.player.seek(len as u64);
@@ -760,7 +784,7 @@ impl VoicerApp {
         self.zoom_fit();
     }
 
-    fn target(&self) -> Range<usize> {
+    pub fn target(&self) -> Range<usize> {
         self.selection.clone().unwrap_or(0..self.len())
     }
 
@@ -1005,12 +1029,18 @@ impl VoicerApp {
         match &self.iso {
             Iso::Preview { region, voice, mode, keep, .. } => {
                 self.player.set_preview(*mode, *keep);
-                self.player
-                    .set_source(PlaybackSource { main: d.audio.clone(), preview: Some((region.start, voice.clone())) });
+                self.player.set_source(PlaybackSource {
+                    main: d.audio.clone(),
+                    preview: Some((region.start, voice.clone())),
+                    skips: Vec::new(),
+                });
             }
             _ => {
-                self.player.set_preview(PreviewMode::Original, 0.0);
-                self.player.set_source(PlaybackSource { main: d.audio.clone(), preview: None });
+                let (src, mode) = self
+                    .tool_source(&d.audio)
+                    .unwrap_or_else(|| (PlaybackSource::plain(d.audio.clone()), PreviewMode::Original));
+                self.player.set_preview(mode, 0.0);
+                self.player.set_source(src);
             }
         }
     }
@@ -1048,9 +1078,14 @@ impl VoicerApp {
         }
     }
 
+    /// Drop any preview: the isolation result or an open voice tool.
     pub fn discard_preview(&mut self) {
+        let mut changed = self.close_tool();
         if matches!(self.iso, Iso::Preview { .. }) {
             self.iso = Iso::Idle;
+            changed = true;
+        }
+        if changed {
             self.update_preview_source();
         }
     }
@@ -1191,6 +1226,13 @@ impl VoicerApp {
                     self.update_preview_source();
                 }
             }
+            "tool-silence" => self.demo_tool(ToolKind::Silence, cx),
+            "tool-mouth" => self.demo_tool(ToolKind::Mouth, cx),
+            "tool-pitch" => {
+                self.set_selection(len / 6, len * 2 / 3);
+                self.demo_tool(ToolKind::Pitch, cx)
+            }
+            "tool-speed" => self.demo_tool(ToolKind::Speed, cx),
             "export" => self.modal = Some(Modal::Export),
             "settings" => self.open_settings(cx),
             "install" => self.modal = Some(Modal::InstallAi { region: 0..len }),

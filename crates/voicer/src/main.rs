@@ -5,6 +5,7 @@ mod assets;
 mod engine;
 mod settings;
 mod theme;
+mod tools;
 mod ui;
 
 use gpui::{App, AppContext, Bounds, KeyBinding, QuitMode, TaskExt, WindowBounds, WindowOptions, actions, px, size};

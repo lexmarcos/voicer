@@ -142,11 +142,21 @@ fn pick_config(dev: &cpal::Device, input: bool) -> anyhow::Result<(cpal::StreamC
 // ---------------------------------------------------------------------------------------------
 // Playback
 
-/// What the output callback plays: the take, optionally with an isolation preview over a range.
+/// What the output callback plays: the take, optionally with a preview over a range.
 pub struct PlaybackSource {
     pub main: AudioBuffer,
-    /// (start, isolated voice) — rendered according to `preview_mode` / `preview_mix`.
+    /// (start, processed audio of the same length) — rendered according to `preview_mode` /
+    /// `preview_mix`: the isolated voice, or a voice tool's result.
     pub preview: Option<(usize, AudioBuffer)>,
+    /// Ranges jumped over in `Voice` mode: hearing a take with its long pauses shortened, without
+    /// building a shortened copy. Sorted and disjoint.
+    pub skips: Vec<std::ops::Range<usize>>,
+}
+
+impl PlaybackSource {
+    pub fn plain(main: AudioBuffer) -> PlaybackSource {
+        PlaybackSource { main, preview: None, skips: Vec::new() }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -202,9 +212,19 @@ impl Renderer {
         let (ls, le) = (t.loop_start.load(Ordering::Relaxed), t.loop_end.load(Ordering::Relaxed).min(len));
         let mode = t.preview_mode.load(Ordering::Relaxed);
         let mix = f32::from_bits(t.preview_mix.load(Ordering::Relaxed));
+        let skips = if mode == PreviewMode::Voice as u8 { &src.skips[..] } else { &[] };
+        let next_skip = |p: u64| skips.partition_point(|r| (r.end as u64) <= p);
+        let mut ns = next_skip(pos);
         for o in out.iter_mut() {
             if looping && le > ls && pos >= le {
                 pos = ls;
+                ns = next_skip(pos);
+            }
+            while let Some(r) = skips.get(ns)
+                && pos >= r.start as u64
+            {
+                pos = pos.max(r.end as u64);
+                ns += 1;
             }
             if pos >= len {
                 *o = 0.0;
@@ -779,7 +799,7 @@ mod tests {
         let (mut g, mut gc) = rtrb::RingBuffer::<Arc<PlaybackSource>>::new(4);
         let main = AudioBuffer::new(vec![1.0; 10]);
         let voice = AudioBuffer::new(vec![0.25; 4]);
-        r.set_source(Arc::new(PlaybackSource { main, preview: Some((2, voice)) }), &mut g);
+        r.set_source(Arc::new(PlaybackSource { main, preview: Some((2, voice)), skips: Vec::new() }), &mut g);
         t.playing.store(true, Ordering::Relaxed);
         t.preview_mode.store(PreviewMode::Voice as u8, Ordering::Relaxed);
         t.preview_mix.store(0.0f32.to_bits(), Ordering::Relaxed);
@@ -796,7 +816,7 @@ mod tests {
         r.render(&t, &mut o);
         assert_eq!(o[0], 0.75);
         // replaced sources go to the garbage ring, not dropped
-        r.set_source(Arc::new(PlaybackSource { main: AudioBuffer::new(vec![0.0; 1]), preview: None }), &mut g);
+        r.set_source(Arc::new(PlaybackSource::plain(AudioBuffer::new(vec![0.0; 1]))), &mut g);
         assert!(gc.pop().is_ok());
     }
 
@@ -804,7 +824,7 @@ mod tests {
     fn garbage_ring_never_drops_on_audio_thread() {
         let (mut g, mut gc) = rtrb::RingBuffer::<Arc<PlaybackSource>>::new(limits::GARBAGE_RING);
         let mut r = Renderer { source: None, retired: None };
-        let keep = Arc::new(PlaybackSource { main: AudioBuffer::new(vec![0.0; 4]), preview: None });
+        let keep = Arc::new(PlaybackSource::plain(AudioBuffer::new(vec![0.0; 4])));
         for _ in 0..200 {
             r.set_source(keep.clone(), &mut g);
         }
@@ -822,10 +842,7 @@ mod tests {
         let t = Transport::default();
         let mut r = Renderer { source: None, retired: None };
         let (mut g, _gc) = rtrb::RingBuffer::<Arc<PlaybackSource>>::new(4);
-        r.set_source(
-            Arc::new(PlaybackSource { main: AudioBuffer::new((0..10).map(|i| i as f32).collect()), preview: None }),
-            &mut g,
-        );
+        r.set_source(Arc::new(PlaybackSource::plain(AudioBuffer::new((0..10).map(|i| i as f32).collect()))), &mut g);
         t.playing.store(true, Ordering::Relaxed);
         t.loop_on.store(true, Ordering::Relaxed);
         t.loop_start.store(2, Ordering::Relaxed);
@@ -834,6 +851,33 @@ mod tests {
         let mut out = [0.0f32; 6];
         r.render(&t, &mut out);
         assert_eq!(out, [2.0, 3.0, 2.0, 3.0, 2.0, 3.0]);
+    }
+
+    #[test]
+    fn skips_only_in_result_mode() {
+        let t = Transport::default();
+        let mut r = Renderer { source: None, retired: None };
+        let (mut g, _gc) = rtrb::RingBuffer::<Arc<PlaybackSource>>::new(4);
+        let main = AudioBuffer::new((0..10).map(|i| i as f32).collect());
+        r.set_source(Arc::new(PlaybackSource { main, preview: None, skips: vec![2..4, 5..7] }), &mut g);
+        t.playing.store(true, Ordering::Relaxed);
+        t.preview_mode.store(PreviewMode::Voice as u8, Ordering::Relaxed);
+        let mut out = [9.0f32; 8];
+        r.render(&t, &mut out);
+        assert_eq!(out, [0.0, 1.0, 4.0, 7.0, 8.0, 9.0, 0.0, 0.0]);
+        // starting inside a skipped range jumps straight past it
+        t.position.store(5, Ordering::Relaxed);
+        t.playing.store(true, Ordering::Relaxed);
+        let mut o = [0.0f32; 1];
+        r.render(&t, &mut o);
+        assert_eq!(o[0], 7.0);
+        // the original plays everything
+        t.position.store(1, Ordering::Relaxed);
+        t.playing.store(true, Ordering::Relaxed);
+        t.preview_mode.store(PreviewMode::Original as u8, Ordering::Relaxed);
+        let mut o = [0.0f32; 4];
+        r.render(&t, &mut o);
+        assert_eq!(o, [1.0, 2.0, 3.0, 4.0]);
     }
 
     #[test]

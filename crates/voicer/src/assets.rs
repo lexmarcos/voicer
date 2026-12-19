@@ -11,6 +11,7 @@ macro_rules! embed {
 }
 
 static FILES: &[(&str, &[u8])] = embed!(
+    "icons/arrow-down-up.svg",
     "icons/audio-lines.svg",
     "icons/check.svg",
     "icons/chevron-down.svg",
@@ -18,10 +19,13 @@ static FILES: &[(&str, &[u8])] = embed!(
     "icons/copy.svg",
     "icons/crop.svg",
     "icons/download.svg",
+    "icons/eraser.svg",
     "icons/file-audio.svg",
     "icons/file-input.svg",
     "icons/file-output.svg",
+    "icons/fold-horizontal.svg",
     "icons/folder-open.svg",
+    "icons/gauge.svg",
     "icons/info.svg",
     "icons/loader-circle.svg",
     "icons/mic.svg",
@@ -75,6 +79,7 @@ pub fn load_fonts(cx: &App) {
 #[allow(dead_code)] // the full embedded set, some kept for upcoming controls
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Icon {
+    ArrowDownUp,
     AudioLines,
     Check,
     ChevronDown,
@@ -82,10 +87,13 @@ pub enum Icon {
     Copy,
     Crop,
     Download,
+    Eraser,
     FileAudio,
     Import,
     Export,
+    FoldHorizontal,
     FolderOpen,
+    Gauge,
     Info,
     Loader,
     Mic,
@@ -113,6 +121,7 @@ pub enum Icon {
 impl Icon {
     pub fn path(self) -> &'static str {
         match self {
+            Icon::ArrowDownUp => "icons/arrow-down-up.svg",
             Icon::AudioLines => "icons/audio-lines.svg",
             Icon::Check => "icons/check.svg",
             Icon::ChevronDown => "icons/chevron-down.svg",
@@ -120,10 +129,13 @@ impl Icon {
             Icon::Copy => "icons/copy.svg",
             Icon::Crop => "icons/crop.svg",
             Icon::Download => "icons/download.svg",
+            Icon::Eraser => "icons/eraser.svg",
             Icon::FileAudio => "icons/file-audio.svg",
             Icon::Import => "icons/file-input.svg",
             Icon::Export => "icons/file-output.svg",
+            Icon::FoldHorizontal => "icons/fold-horizontal.svg",
             Icon::FolderOpen => "icons/folder-open.svg",
+            Icon::Gauge => "icons/gauge.svg",
             Icon::Info => "icons/info.svg",
             Icon::Loader => "icons/loader-circle.svg",
             Icon::Mic => "icons/mic.svg",

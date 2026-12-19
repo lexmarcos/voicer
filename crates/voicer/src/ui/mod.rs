@@ -4,6 +4,7 @@ pub mod kit;
 mod modals;
 mod panels;
 mod record;
+mod tools;
 mod wave;
 
 use gpui::prelude::*;
@@ -137,7 +138,9 @@ impl VoicerApp {
             window.focus(&self.focus, cx);
         } else if matches!(self.iso, Iso::Running { .. } | Iso::Installing { .. }) {
             self.cancel_isolation(cx);
-        } else if matches!(self.iso, Iso::Preview { .. }) {
+        } else if self.tool.as_ref().is_some_and(|t| t.busy.as_ref().is_some_and(|b| b.applying)) {
+            self.cancel_tool_job(cx);
+        } else if self.tool.is_some() || matches!(self.iso, Iso::Preview { .. }) {
             self.discard_preview();
         } else if self.mode == Mode::Record {
             self.leave_record_mode(cx);
@@ -166,14 +169,17 @@ impl Render for VoicerApp {
                 .child(self.render_record(window, cx))
                 .into_any_element(),
             (Mode::Edit, true) => {
-                let iso = self.render_iso_panel(window, cx);
+                let iso = match self.render_iso_panel(window, cx) {
+                    Some(p) => Some(p),
+                    None => self.render_tool_panel(window, cx),
+                };
                 div()
                     .flex_1()
                     .flex()
                     .flex_col()
                     .min_w(px(0.0))
                     .child(self.render_header(cx))
-                    .child(self.render_toolbar(cx))
+                    .child(self.render_toolbar(window, cx))
                     .child(self.render_editor(window, cx))
                     .children(iso)
                     .child(self.render_transport(cx))
@@ -218,6 +224,7 @@ impl Render for VoicerApp {
             .on_action(cx.listener(|this, _: &SelectAll, _, cx| {
                 let l = this.len();
                 this.set_selection(0, l);
+                this.tool_follow_selection(cx);
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &Escape, window, cx| this.on_escape(window, cx)))

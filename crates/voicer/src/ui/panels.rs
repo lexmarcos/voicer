@@ -15,6 +15,7 @@ use crate::app::{Iso, Modal, Mode, SliderKind, VoicerApp};
 use crate::assets::Icon;
 use crate::engine::PreviewMode;
 use crate::theme as t;
+use crate::tools::ToolKind;
 
 fn secs(samples: u64) -> f64 {
     samples as f64 / SAMPLE_RATE as f64
@@ -301,15 +302,18 @@ impl VoicerApp {
             .into_any_element()
     }
 
-    pub fn render_toolbar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub fn render_toolbar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(doc) = &self.doc else { return div().into_any_element() };
+        // Below this width the voice tools show icons only (their tooltips carry the names).
+        let compact = window.viewport_size().width < px(1240.0);
+        let open_tool = self.tool.as_ref().map(|t| t.kind);
         let has_sel = self.selection.is_some();
         let can_undo = doc.history.can_undo();
         let can_redo = doc.history.can_redo();
         let has_clip = self.clipboard.is_some();
         let undo_tip: &'static str = doc.history.undo_label().map(|_| "Desfazer").unwrap_or("Nada para desfazer");
         let iso_busy = matches!(self.iso, Iso::Running { .. } | Iso::Installing { .. });
-        let iso_label = if has_sel { "Isolar voz na seleção" } else { "Isolar voz" };
+        let iso_label = if has_sel && !compact { "Isolar voz na seleção" } else { "Isolar voz" };
 
         let effects = div()
             .relative()
@@ -372,14 +376,100 @@ impl VoicerApp {
             )
             .child(separator())
             .child(effects)
+            .child(separator())
+            .child(self.tool_button(
+                ToolKind::Silence,
+                Icon::FoldHorizontal,
+                "Silêncios",
+                "Encurtar as pausas longas",
+                open_tool,
+                compact,
+                cx,
+            ))
+            .child(self.tool_button(
+                ToolKind::Mouth,
+                Icon::Eraser,
+                "Estalos",
+                "Remover estalos e ruídos de boca",
+                open_tool,
+                compact,
+                cx,
+            ))
+            .child(self.tool_button(
+                ToolKind::Pitch,
+                Icon::ArrowDownUp,
+                "Tom",
+                "Voz mais grave ou mais aguda",
+                open_tool,
+                compact,
+                cx,
+            ))
+            .child(self.tool_button(
+                ToolKind::Speed,
+                Icon::Gauge,
+                "Velocidade",
+                "Acelerar ou desacelerar a fala",
+                open_tool,
+                compact,
+                cx,
+            ))
             .child(div().flex_1())
             .child(
                 button("isolate", iso_label, Some(Icon::Sparkles), Kind::Primary, !iso_busy)
-                    .child(div().ml(px(2.0)).text_size(px(11.0)).font_family(t::FONT_MONO).opacity(0.7).child("Ctrl I"))
-                    .tooltip(kit::tip("Remove ruído, música e eco, mantendo a voz", None))
+                    .when(!compact, |b| {
+                        b.child(
+                            div()
+                                .ml(px(2.0))
+                                .text_size(px(11.0))
+                                .font_family(t::FONT_MONO)
+                                .opacity(0.7)
+                                .child("Ctrl I"),
+                        )
+                    })
+                    .tooltip(kit::tip(
+                        if has_sel {
+                            "Remove ruído, música e eco da seleção, mantendo a voz"
+                        } else {
+                            "Remove ruído, música e eco, mantendo a voz"
+                        },
+                        Some("Ctrl I"),
+                    ))
                     .when(!iso_busy, |b| b.on_click(cx.listener(|this, _, _, cx| this.isolate(cx)))),
             )
             .into_any_element()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn tool_button(
+        &self,
+        kind: ToolKind,
+        ic: Icon,
+        label: &'static str,
+        tip: &'static str,
+        open: Option<ToolKind>,
+        compact: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let active = open == Some(kind);
+        let id: SharedString = format!("tool-{label}").into();
+        div()
+            .id(id)
+            .h(px(t::CONTROL_H))
+            .px(px(if compact { 8.0 } else { t::S2 + 2.0 }))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(6.0))
+            .rounded(px(t::R_CONTROL))
+            .text_size(px(t::T_BODY))
+            .font_weight(gpui::FontWeight::MEDIUM)
+            .cursor_pointer()
+            .when(active, |d| d.bg(t::accent_muted()).text_color(t::accent()))
+            .when(!active, |d| d.text_color(t::text2()).hover(|s| s.bg(t::bg3()).text_color(t::text())))
+            .child(icon(ic, 16.0, if active { t::accent() } else { t::text2() }))
+            .when(!compact, |d| d.child(label))
+            .tooltip(kit::tip(if compact { format!("{label}: {tip}") } else { tip.to_string() }, None))
+            .on_click(cx.listener(move |this, _, _, cx| this.toggle_tool(kind, cx)))
     }
 
     fn effects_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -722,7 +812,7 @@ impl VoicerApp {
                             .child(
                                 div()
                                     .id("keep-slider")
-                                    .child(kit::slider_track(keep, move |b| hit.slider.set(b)))
+                                    .child(kit::slider_track(keep, move |b| hit.slider(SliderKind::Keep).set(b)))
                                     .on_mouse_down(
                                         MouseButton::Left,
                                         cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| {
@@ -750,7 +840,7 @@ impl VoicerApp {
 
     /// Map a mouse x to the value of the slider being dragged.
     pub fn slider_to(&mut self, kind: SliderKind, x: gpui::Pixels, cx: &mut Context<Self>) {
-        let b = self.hit.slider.get();
+        let b = self.hit.slider(kind).get();
         let w: f32 = b.size.width.into();
         if w < 2.0 {
             return;
@@ -769,9 +859,34 @@ impl VoicerApp {
                     *seconds = ((0.1 + v * 9.9) * 10.0).round() / 10.0;
                 }
             }
+            SliderKind::MinPause | SliderKind::KeepPause | SliderKind::Pitch | SliderKind::Speed => {
+                let p = &mut self.tool_params;
+                let before = *p;
+                match kind {
+                    SliderKind::MinPause => {
+                        p.silence.min_pause = snap(MIN_PAUSE.0 + v * (MIN_PAUSE.1 - MIN_PAUSE.0), 0.05)
+                    }
+                    SliderKind::KeepPause => {
+                        p.silence.keep_pause = snap(KEEP_PAUSE.0 + v * (KEEP_PAUSE.1 - KEEP_PAUSE.0), 0.05)
+                    }
+                    SliderKind::Pitch => p.semitones = snap(-12.0 + v * 24.0, 0.5),
+                    _ => p.speed = snap(0.5 + v * 1.5, 0.05) as f64,
+                }
+                if *p != before {
+                    self.tool_params_changed(cx);
+                }
+            }
         }
         cx.notify();
     }
+}
+
+/// Slider ranges of the voice tools (seconds).
+pub const MIN_PAUSE: (f32, f32) = (0.2, 2.0);
+pub const KEEP_PAUSE: (f32, f32) = (0.05, 1.0);
+
+fn snap(v: f32, step: f32) -> f32 {
+    ((v / step).round() * step * 1000.0).round() / 1000.0
 }
 
 fn fmt_eta(s: f32) -> String {
